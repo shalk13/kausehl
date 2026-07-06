@@ -1,0 +1,610 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Pro Football 11v11 - Aggressive Keeper AI</title>
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        body {
+            background: #111;
+            font-family: 'Segoe UI', system-ui, sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: flex-start;
+            min-height: 100vh;
+            overflow: hidden;
+            color: white;
+            padding-top: 5px;
+        }
+
+        #scoreboard {
+            font-size: 16px;
+            font-weight: bold;
+            background: rgba(0, 0, 0, 0.9);
+            padding: 8px 20px;
+            border-radius: 20px;
+            border: 2px solid #00e676;
+            margin-bottom: 5px;
+            text-transform: uppercase;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            width: 95vw;
+            max-width: 400px;
+            box-shadow: 0 4px 15px rgba(0,230,118,0.2);
+        }
+        #score-text { color: #00e676; font-size: 18px; letter-spacing: 1px; }
+        #status-msg { color: #ffeb3b; font-size: 12px; font-weight: normal; margin-top: 2px; text-align: center; }
+
+        /* Stadium Pitch */
+        #pitch {
+            position: relative;
+            width: 95vw;
+            max-width: 400px;
+            height: 54vh;
+            max-height: 480px;
+            background: #2e7d32;
+            background-image: repeating-linear-gradient(0deg, #2e7d32, #2e7d32 20px, #276b2b 20px, #276b2b 40px);
+            border: 4px solid #fff;
+            border-radius: 12px;
+            overflow: hidden;
+            box-shadow: 0 15px 35px rgba(0,0,0,0.6);
+        }
+
+        /* Tactical Markings */
+        #penalty-box {
+            position: absolute;
+            top: 0;
+            left: 10%;
+            width: 80%;
+            height: 120px;
+            border: 3px solid rgba(255,255,255,0.6);
+            border-top: none;
+            pointer-events: none;
+        }
+        #center-line {
+            position: absolute;
+            top: 75%;
+            left: 0;
+            width: 100%;
+            height: 2px;
+            background: rgba(255,255,255,0.4);
+        }
+
+        #goal-post {
+            position: absolute;
+            top: 0;
+            left: 25%;
+            width: 50%;
+            height: 30px;
+            border: 4px solid #fff;
+            border-bottom: none;
+            background: rgba(255, 255, 255, 0.2);
+            z-index: 1;
+            box-shadow: inset 0 5px 10px rgba(255,255,255,0.3);
+        }
+
+        /* Human Models Base Styling */
+        .human {
+            position: absolute;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            width: 30px;
+            height: 50px;
+            z-index: 5;
+            transform: translate(-50%, -50%);
+            transition: transform 0.1s linear;
+        }
+
+        .head {
+            width: 12px;
+            height: 12px;
+            background: #ffdbac;
+            border-radius: 50%;
+            position: relative;
+        }
+
+        .hair {
+            position: absolute;
+            top: -2px;
+            left: -1px;
+            width: 14px;
+            height: 6px;
+            background: #221100;
+            border-radius: 6px 6px 0 0;
+        }
+
+        .torso {
+            width: 22px;
+            height: 22px;
+            position: relative;
+            margin-top: -2px;
+            border-radius: 3px 3px 0 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        .shorts {
+            width: 22px;
+            height: 5px;
+            position: absolute;
+            bottom: 0;
+            background: #fff;
+        }
+
+        .legs {
+            display: flex;
+            justify-content: space-between;
+            width: 14px;
+            height: 14px;
+        }
+
+        .leg {
+            width: 5px;
+            height: 100%;
+            background: #ffdbac;
+            border-bottom: 2px solid #111;
+        }
+
+        /* Teams Styles */
+        .team-blue .torso { background: #0066ff; }
+        .team-blue .jersey-name { font-size: 4px; font-weight: 900; color: #ffeb3b; margin-top: 1px; text-align: center; white-space: nowrap; }
+        .team-blue .jersey-number { font-size: 9px; font-weight: bold; color: #fff; line-height: 1; }
+        
+        .team-red .torso { background: #e53935; }
+        .team-red .shorts { background: #111; }
+        .team-red .jersey-name { display: none; }
+        .team-red .jersey-number { font-size: 9px; font-weight: bold; color: #fff; line-height: 1.3; }
+
+        /* Goalkeeper Jersey Override */
+        .human.red-gk .torso { background: #ff9800 !important; }
+        .human.red-gk .shorts { background: #333 !important; }
+
+        /* Controlled User Arrow Indicator */
+        .human.controlled {
+            filter: drop-shadow(0px 0px 5px #00e676);
+        }
+        .human.controlled::before {
+            content: '▼';
+            position: absolute;
+            top: -16px;
+            color: #00e676;
+            font-size: 10px;
+            animation: bounce 0.5s infinite alternate;
+        }
+        @keyframes bounce { from { top: -13px; } to { top: -18px; } }
+
+        /* Ball Styling & Kick Effect */
+        #ball {
+            position: absolute;
+            width: 14px;
+            height: 14px;
+            background: #fff;
+            border-radius: 50%;
+            border: 1.5px solid #222;
+            z-index: 4;
+            transform: translate(-50%, -50%);
+            box-shadow: 0 2px 4px rgba(0,0,0,0.4);
+        }
+
+        /* Kick Ripple Ring Indicator */
+        .kick-glow {
+            position: absolute;
+            border: 2px solid #ffeb3b;
+            border-radius: 50%;
+            transform: translate(-50%, -50%);
+            animation: ripple 0.4s ease-out forwards;
+            pointer-events: none;
+            z-index: 3;
+        }
+        @keyframes ripple {
+            from { width: 10px; height: 10px; opacity: 1; }
+            to { width: 45px; height: 45px; opacity: 0; }
+        }
+
+        /* --- CONTROLS --- */
+        #controls-container {
+            width: 95vw;
+            max-width: 400px;
+            margin-top: 5px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 8px;
+            background: rgba(255,255,255,0.05);
+            border-radius: 16px;
+        }
+
+        #dpad {
+            display: grid;
+            grid-template-columns: repeat(3, 38px);
+            grid-template-rows: repeat(3, 38px);
+            gap: 2px;
+        }
+
+        .dbtn {
+            background: #333;
+            border: 1px solid #555;
+            color: white;
+            font-weight: bold;
+            font-size: 14px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border-radius: 8px;
+        }
+        .dbtn:active { background: #555; }
+        #d-up { grid-column: 2; grid-row: 1; }
+        #d-left { grid-column: 1; grid-row: 2; }
+        #d-right { grid-column: 3; grid-row: 2; }
+        #d-down { grid-column: 2; grid-row: 3; }
+
+        #action-container {
+            display: flex;
+            gap: 8px;
+            flex: 1;
+            justify-content: flex-end;
+            margin-left: 10px;
+        }
+
+        .action-btn {
+            width: 68px;
+            height: 68px;
+            border: none;
+            border-radius: 50%;
+            color: white;
+            font-weight: 900;
+            font-size: 11px;
+            text-transform: uppercase;
+        }
+        #pass-btn { background: linear-gradient(135deg, #0288d1, #01579b); box-shadow: 0 4px 8px rgba(1,87,155,0.4); }
+        #shoot-btn { background: linear-gradient(135deg, #ff1744, #d50000); box-shadow: 0 4px 8px rgba(213,0,0,0.4); }
+        .action-btn:active { transform: scale(0.92); }
+    </style>
+</head>
+<body>
+
+    <div id="scoreboard">
+        <div id="score-text">BLUE Team 0 - 0 RED Team</div>
+        <div id="status-msg">Pass up field! Keep away from the hyper-active Keeper!</div>
+    </div>
+
+    <div id="pitch">
+        <div id="goal-post"></div>
+        <div id="penalty-box"></div>
+        <div id="center-line"></div>
+        <div id="ball"></div>
+    </div>
+
+    <div id="controls-container">
+        <div id="dpad">
+            <button class="dbtn" id="d-up">▲</button>
+            <button class="dbtn" id="d-left">◀</button>
+            <button class="dbtn" id="d-right">▶</button>
+            <button class="dbtn" id="d-down">▼</button>
+        </div>
+
+        <div id="action-container">
+            <button class="action-btn" id="pass-btn">PASS</button>
+            <button class="action-btn" id="shoot-btn">SHOOT</button>
+        </div>
+    </div>
+
+    <script>
+        const pitch = document.getElementById('pitch');
+        const ball = document.getElementById('ball');
+        const scoreDisplay = document.getElementById('score-text');
+        const statusMsg = document.getElementById('status-msg');
+
+        const pWidth = pitch.clientWidth;
+        const pHeight = pitch.clientHeight;
+
+        let blueScore = 0;
+        let redScore = 0;
+        let ballX = pWidth / 2, ballY = pHeight * 0.7;
+        let ballVelX = 0, ballVelY = 0;
+        let ballState = "dribble"; 
+        
+        let blueTeam = [];
+        let redTeam = [];
+        let controlledPlayer = null;
+
+        // --- 1. FULL TEAM ROSTERS ---
+        const blueFormations = [
+            {role: 'GK', x: 0.5, y: 0.92, num: 1, name: 'Keeper'},
+            {role: 'DEF', x: 0.2, y: 0.80, num: 2, name: 'Def'},
+            {role: 'DEF', x: 0.4, y: 0.82, num: 4, name: 'Def'},
+            {role: 'DEF', x: 0.6, y: 0.82, num: 5, name: 'Def'},
+            {role: 'DEF', x: 0.8, y: 0.80, num: 3, name: 'Def'},
+            {role: 'MID', x: 0.25, y: 0.65, num: 8, name: 'Mid'},
+            {role: 'MID', x: 0.5, y: 0.68, num: 6, name: 'Kausehl R'}, 
+            {role: 'MID', x: 0.75, y: 0.65, num: 10, name: 'Mid'},
+            {role: 'FWD', x: 0.2, y: 0.45, num: 7, name: 'Wing'},
+            {role: 'FWD', x: 0.5, y: 0.42, num: 9, name: 'Striker'},
+            {role: 'FWD', x: 0.8, y: 0.45, num: 11, name: 'Wing'}
+        ];
+
+        const redFormations = [
+            {role: 'GK', x: 0.5, y: 0.08, num: 1}, // Hyperactive Keeper
+            {role: 'DEF', x: 0.15, y: 0.22, num: 2},
+            {role: 'DEF', x: 0.38, y: 0.25, num: 4},
+            {role: 'DEF', x: 0.62, y: 0.25, num: 5},
+            {role: 'DEF', x: 0.85, y: 0.22, num: 3},
+            {role: 'MID', x: 0.25, y: 0.42, num: 6},
+            {role: 'MID', x: 0.5, y: 0.44, num: 8},
+            {role: 'MID', x: 0.75, y: 0.42, num: 7},
+            {role: 'FWD', x: 0.2, y: 0.58, num: 9},
+            {role: 'FWD', x: 0.5, y: 0.60, num: 10},
+            {role: 'FWD', x: 0.8, y: 0.58, num: 11}
+        ];
+
+        function buildTeams() {
+            blueFormations.forEach(f => {
+                let div = document.createElement('div');
+                div.className = 'human team-blue';
+                div.innerHTML = `<div class="head"><div class="hair"></div></div>
+                                 <div class="torso"><div class="jersey-name">${f.name}</div><div class="jersey-number">${f.num}</div><div class="shorts"></div></div>
+                                 <div class="legs"><div class="leg"></div><div class="leg"></div></div>`;
+                pitch.appendChild(div);
+                
+                let playerObj = { el: div, x: pWidth * f.x, y: pHeight * f.y, baseX: f.x, baseY: f.y, name: f.name, num: f.num, role: f.role };
+                blueTeam.push(playerObj);
+                if(f.num === 6) controlledPlayer = playerObj; 
+            });
+
+            redFormations.forEach(f => {
+                let div = document.createElement('div');
+                div.className = f.role === 'GK' ? 'human team-red red-gk' : 'human team-red';
+                div.innerHTML = `<div class="head"><div class="hair" style="background:#cc6600"></div></div>
+                                 <div class="torso"><div class="jersey-number">${f.num}</div><div class="shorts"></div></div>
+                                 <div class="legs"><div class="leg"></div><div class="leg"></div></div>`;
+                pitch.appendChild(div);
+                redTeam.push({ el: div, x: pWidth * f.x, y: pHeight * f.y, baseX: f.x, baseY: f.y, role: f.role });
+            });
+        }
+
+        // --- 2. GAME ENGINE TICK REFRESH ---
+        function matchLoop() {
+            if (ballState === "free") {
+                ballX += ballVelX;
+                ballY += ballVelY;
+                ballVelX *= 0.97;
+                ballVelY *= 0.97;
+
+                if (ballX < 10 || ballX > pWidth - 10) ballVelX *= -1;
+                
+                if (ballY <= 30) {
+                    evaluateShotOnGoal();
+                } else if (ballY > pHeight) {
+                    resetMatch("Out of bounds! Goal Kick Red.");
+                } else {
+                    checkInterceptions();
+                }
+            } else if (ballState === "dribble" && controlledPlayer) {
+                ballX = controlledPlayer.x;
+                ballY = controlledPlayer.y + 12;
+            }
+
+            // Move AIs
+            moveAggressiveKeeper();
+            moveRedDefenders();
+            moveBlueTeammates();
+
+            renderElements();
+            requestAnimationFrame(matchLoop);
+        }
+
+        function renderElements() {
+            blueTeam.forEach(p => {
+                p.el.style.left = p.x + 'px'; p.el.style.top = p.y + 'px';
+                if(p === controlledPlayer && ballState === "dribble") p.el.classList.add('controlled');
+                else p.el.classList.remove('controlled');
+            });
+            redTeam.forEach(e => { e.el.style.left = e.x + 'px'; e.el.style.top = e.y + 'px'; });
+            ball.style.left = ballX + 'px'; ball.style.top = ballY + 'px';
+        }
+
+        // --- 3. DYNAMIC INPUTS ---
+        function moveControlled(dx, dy) {
+            if (!controlledPlayer || ballState !== "dribble") return;
+            controlledPlayer.x = Math.max(15, Math.min(pWidth - 15, controlledPlayer.x + dx));
+            controlledPlayer.y = Math.max(45, Math.min(pHeight - 20, controlledPlayer.y + dy));
+        }
+
+        // --- 4. ADVANCED HYPER-ACTIVE KEEPER AI ---
+        function moveAggressiveKeeper() {
+            let gk = redTeam.find(r => r.role === 'GK');
+            let distToBall = Math.sqrt(Math.pow(ballX - gk.x, 2) + Math.pow(ballY - gk.y, 2));
+
+            // CRITICAL RUSH SYSTEM: If ball enters the penalty area, Keeper sprint-charges to clear it!
+            if (ballY < 140 && ballX > pWidth*0.1 && ballX < pWidth*0.9) {
+                statusMsg.innerText = "⚠️ THE KEEPER IS RUSHING OUT TO CLEAR IT!";
+                gk.x += (ballX - gk.x) * 0.18; // Super fast tracking
+                gk.y += (ballY - gk.y) * 0.15; // Charges off his line out into the box
+                
+                // Keeper slides/tackles ball away
+                if (distToBall < 18) {
+                    triggerKickEffect(ballX, ballY);
+                    ballState = "free";
+                    ballVelY = 12; // Rockets the ball away
+                    ballVelX = (Math.random() * 8 - 4);
+                    statusMsg.innerText = "🧤 WHAT A RUSH! The Keeper sweeps up the dangerous play!";
+                }
+            } else {
+                // Slower reset & side-to-side shuffle tracking when ball is far away
+                let idealGkX = Math.max(pWidth * 0.3, Math.min(pWidth * 0.7, ballX));
+                let idealGkY = pHeight * 0.08 + Math.sin(Date.now() / 300) * 8; // Dancing nervously on his feet
+                
+                gk.x += (idealGkX - gk.x) * 0.09;
+                gk.y += (idealGkY - gk.y) * 0.08;
+            }
+        }
+
+        function moveRedDefenders() {
+            redTeam.forEach(r => {
+                if (r.role !== 'GK') {
+                    let distToBall = Math.sqrt(Math.pow(ballX - r.x, 2) + Math.pow(ballY - r.y, 2));
+                    if (distToBall < 110) {
+                        r.x += (ballX - r.x) * 0.035;
+                        r.y += (ballY - r.y) * 0.035;
+                    } else {
+                        // Drift back toward tactical baseline shape
+                        r.x += (pWidth * r.baseX - r.x) * 0.02;
+                        r.y += (pHeight * r.baseY - r.y) * 0.02;
+                    }
+                }
+            });
+        }
+
+        function moveBlueTeammates() {
+            blueTeam.forEach(p => {
+                if (p !== controlledPlayer && p.role !== 'GK') {
+                    let targetY = pHeight * p.baseY + (ballY - pHeight * 0.7) * 0.35;
+                    p.y += (targetY - p.y) * 0.04;
+                }
+            });
+        }
+
+        function checkInterceptions() {
+            // Teammate collection
+            blueTeam.forEach(p => {
+                let dist = Math.sqrt(Math.pow(ballX - p.x, 2) + Math.pow(ballY - p.y, 2));
+                if (dist < 18 && Math.abs(ballVelY) < 6) {
+                    controlledPlayer = p;
+                    ballState = "dribble";
+                    statusMsg.innerText = `Interception! ${p.name} (#${p.num}) has the ball!`;
+                }
+            });
+
+            // Enemy standard tackles
+            redTeam.forEach(r => {
+                if (r.role !== 'GK') {
+                    let dist = Math.sqrt(Math.pow(ballX - r.x, 2) + Math.pow(ballY - r.y, 2));
+                    if (dist < 15) {
+                        ballState = "free";
+                        ballVelY = 7; 
+                        ballVelX = (Math.random() * 6 - 3);
+                        statusMsg.innerText = "Dispossessed! Red team intercepts the pass!";
+                    }
+                }
+            });
+        }
+
+        // --- 5. ACTION EXECUTION ---
+        function triggerKickEffect(x, y) {
+            let effect = document.createElement('div');
+            effect.className = 'kick-glow';
+            effect.style.left = x + 'px';
+            effect.style.top = y + 'px';
+            pitch.appendChild(effect);
+            setTimeout(() => effect.remove(), 400);
+        }
+
+        function executePass() {
+            if (ballState !== "dribble") return;
+            triggerKickEffect(ballX, ballY);
+
+            let targets = blueTeam.filter(p => p !== controlledPlayer && p.role !== 'GK');
+            let receiver = targets[Math.floor(Math.random() * targets.length)];
+
+            ballState = "free";
+            let dx = receiver.x - ballX;
+            let dy = receiver.y - ballY;
+            let d = Math.sqrt(dx*dx + dy*dy);
+            ballVelX = (dx / d) * 13;
+            ballVelY = (dy / d) * 13;
+            statusMsg.innerText = `Passing toward teammate #${receiver.num}...`;
+        }
+
+        function executeShot() {
+            if (ballState !== "dribble") return;
+            triggerKickEffect(ballX, ballY);
+            ballState = "free";
+
+            let targetX = pWidth / 2 + (Math.random() * 40 - 20);
+            let dx = targetX - ballX;
+            let dy = 20 - ballY;
+            let d = Math.sqrt(dx*dx + dy*dy);
+            
+            ballVelX = (dx / d) * 16;
+            ballVelY = (dy / d) * 16;
+            statusMsg.innerText = `${controlledPlayer.name} unleashes a power shot!`;
+        }
+
+        function evaluateShotOnGoal() {
+            ballState = "halted";
+            let gLeft = pWidth * 0.25;
+            let gRight = pWidth * 0.75;
+            let gk = redTeam.find(r => r.role === 'GK');
+
+            if (ballX >= gLeft && ballX <= gRight) {
+                // If keeper is close enough vertically and horizontally, it's a save!
+                let keeperInterceptDist = Math.abs(ballX - gk.x);
+                if (keeperInterceptDist < 22 && gk.y < 70) {
+                    resetMatch("🧤 OUTSTANDING SAVE! The Keeper dives and catches the strike!");
+                } else {
+                    blueScore++;
+                    scoreDisplay.innerText = `BLUE Team ${blueScore} - ${redScore} RED Team`;
+                    if(controlledPlayer.num === 6) {
+                        alert("🔥 GOOOAAL!!! Kausehl R (#6) scores a magnificent goal past the keeper!");
+                    } else {
+                        alert(`⚽ GOAL!!! Wonderful strike by ${controlledPlayer.name}!`);
+                    }
+                    resetMatch();
+                }
+            } else {
+                resetMatch("❌ OUT! The shot hits the side netting.");
+            }
+        }
+
+        function resetMatch(alertMessage = "") {
+            if(alertMessage) alert(alertMessage);
+            ballState = "dribble";
+            
+            blueTeam.forEach(p => { p.x = pWidth * p.baseX; p.y = pHeight * p.baseY; if(p.num === 6) controlledPlayer = p; });
+            redTeam.forEach(r => { r.x = pWidth * r.baseX; r.y = pHeight * r.baseY; });
+            
+            ballX = pWidth / 2; ballY = pHeight * 0.7;
+            statusMsg.innerText = "Match Live. Get past the sweeping Red Goalkeeper!";
+        }
+
+        // --- 6. BOUND INTERFACES ---
+        const setupControl = (id, dx, dy) => {
+            const b = document.getElementById(id);
+            let t;
+            const action = (e) => { e.preventDefault(); moveControlled(dx, dy); t = setInterval(() => moveControlled(dx, dy), 50); };
+            b.addEventListener('touchstart', action); b.addEventListener('touchend', () => clearInterval(t));
+            b.addEventListener('mousedown', action); b.addEventListener('mouseup', () => clearInterval(t));
+        };
+
+        setupControl('d-up', 0, -10); setupControl('d-down', 0, 10);
+        setupControl('d-left', -10, 0); setupControl('d-right', 10, 0);
+
+        document.getElementById('pass-btn').addEventListener('click', executePass);
+        document.getElementById('shoot-btn').addEventListener('click', executeShot);
+
+        window.addEventListener('keydown', (e) => {
+            if (e.key === 'ArrowUp' || e.key === 'w') moveControlled(0, -10);
+            if (e.key === 'ArrowDown' || e.key === 's') moveControlled(0, 10);
+            if (e.key === 'ArrowLeft' || e.key === 'a') moveControlled(-10, 0);
+            if (e.key === 'ArrowRight' || e.key === 'd') moveControlled(10, 0);
+            if (e.key === 'p' || e.key === 'x') executePass();
+            if (e.key === ' ') executeShot();
+        });
+
+        buildTeams();
+        matchLoop();
+    </script>
+</body>
+</html>
